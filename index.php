@@ -483,7 +483,7 @@ $title = $pageTitles[$page] ?? 'Ramen Japan';
                                     <label for="address-<?= (int) $order['id'] ?>">Adres dostawy</label>
                                     <input id="address-<?= (int) $order['id'] ?>" name="address" type="text" minlength="8" maxlength="255" required value="<?= e($order['address']) ?>">
                                     <label for="phone-<?= (int) $order['id'] ?>">Telefon</label>
-                                    <input id="phone-<?= (int) $order['id'] ?>" name="phone" type="tel" pattern="\+?[0-9 ()-]{7,20}" required value="<?= e($order['phone']) ?>">
+                                    <input id="phone-<?= (int) $order['id'] ?>" name="phone" type="tel" pattern="[+]?[0-9]{7,15}" required value="<?= e($order['phone']) ?>">
                                     <button class="button button-small button-dark" type="submit">Zapisz dane dostawy</button>
                                 </form>
                                 <form method="post" class="cancel-form" onsubmit="return confirm('Czy na pewno anulować to zamówienie?')">
