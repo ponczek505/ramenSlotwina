@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS orders (
     address VARCHAR(255) NOT NULL,
     phone VARCHAR(20) NOT NULL,
     total DECIMAL(9,2) UNSIGNED NOT NULL,
-    status ENUM('Nowe', 'W przygotowaniu', 'W drodze', 'Dostarczone') NOT NULL DEFAULT 'Nowe',
+    status ENUM('Nowe', 'W przygotowaniu', 'W drodze', 'Dostarczone', 'Anulowane') NOT NULL DEFAULT 'Nowe',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

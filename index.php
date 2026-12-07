@@ -102,6 +102,106 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             session_regenerate_id(true);
             set_flash('Wylogowano z konta.');
             redirect('login');
+        } elseif ($action === 'update_delivery') {
+            require_login();
+            $page = 'orders';
+            $orderId = filter_var($_POST['order_id'] ?? null, FILTER_VALIDATE_INT);
+            $address = trim((string) ($_POST['address'] ?? ''));
+            $phone = trim((string) ($_POST['phone'] ?? ''));
+
+            if ($orderId === false || $orderId === null || $orderId < 1) {
+                $errors[] = 'Nieprawidłowe zamówienie.';
+            }
+            if (mb_strlen($address) < 8 || mb_strlen($address) > 255) {
+                $errors[] = 'Podaj pełny adres dostawy (od 8 do 255 znaków).';
+            }
+            if (!preg_match('/^\+?[0-9 ()-]{7,20}$/', $phone)) {
+                $errors[] = 'Podaj poprawny numer telefonu.';
+            }
+
+            if (!$errors) {
+                $pdo = db();
+                $ownership = $pdo->prepare(
+                    'SELECT status FROM orders WHERE id = :id AND user_id = :user_id'
+                );
+                $ownership->execute(['id' => $orderId, 'user_id' => $user['id']]);
+                $ownedOrder = $ownership->fetch();
+
+                if (!$ownedOrder) {
+                    $errors[] = 'Nie znaleziono tego zamówienia na Twoim koncie.';
+                } elseif ($ownedOrder['status'] !== 'Nowe') {
+                    $errors[] = 'Dane dostawy można zmieniać tylko w zamówieniach ze statusem „Nowe”.';
+                } else {
+                    $update = $pdo->prepare(
+                        "UPDATE orders SET address = :address, phone = :phone
+                         WHERE id = :id AND user_id = :user_id AND status = 'Nowe'"
+                    );
+                    $update->execute([
+                        'address' => $address,
+                        'phone' => $phone,
+                        'id' => $orderId,
+                        'user_id' => $user['id'],
+                    ]);
+
+                    if ($update->rowCount() > 0) {
+                        set_flash('Dane dostawy zostały zapisane.');
+                        redirect('orders');
+                    }
+
+                    $ownership->execute(['id' => $orderId, 'user_id' => $user['id']]);
+                    $currentOrder = $ownership->fetch();
+                    if (!$currentOrder) {
+                        $errors[] = 'Nie znaleziono tego zamówienia na Twoim koncie.';
+                    } elseif ($currentOrder['status'] !== 'Nowe') {
+                        $errors[] = 'Dane dostawy można zmieniać tylko w zamówieniach ze statusem „Nowe”.';
+                    } else {
+                        set_flash('Dane dostawy pozostają bez zmian.');
+                        redirect('orders');
+                    }
+                }
+            }
+        } elseif ($action === 'cancel_order') {
+            require_login();
+            $page = 'orders';
+            $orderId = filter_var($_POST['order_id'] ?? null, FILTER_VALIDATE_INT);
+
+            if ($orderId === false || $orderId === null || $orderId < 1) {
+                $errors[] = 'Nieprawidłowe zamówienie.';
+            } else {
+                $pdo = db();
+                $ownership = $pdo->prepare(
+                    'SELECT status FROM orders WHERE id = :id AND user_id = :user_id'
+                );
+                $ownership->execute(['id' => $orderId, 'user_id' => $user['id']]);
+                $ownedOrder = $ownership->fetch();
+
+                if (!$ownedOrder) {
+                    $errors[] = 'Nie znaleziono tego zamówienia na Twoim koncie.';
+                } elseif ($ownedOrder['status'] !== 'Nowe') {
+                    $errors[] = 'Można anulować tylko zamówienia ze statusem „Nowe”.';
+                } else {
+                    $cancel = $pdo->prepare(
+                        "UPDATE orders SET status = 'Anulowane'
+                         WHERE id = :id AND user_id = :user_id AND status = 'Nowe'"
+                    );
+                    $cancel->execute(['id' => $orderId, 'user_id' => $user['id']]);
+
+                    if ($cancel->rowCount() > 0) {
+                        set_flash('Zamówienie zostało anulowane.');
+                        redirect('orders');
+                    }
+
+                    $ownership->execute(['id' => $orderId, 'user_id' => $user['id']]);
+                    $currentOrder = $ownership->fetch();
+                    if (!$currentOrder) {
+                        $errors[] = 'Nie znaleziono tego zamówienia na Twoim koncie.';
+                    } elseif ($currentOrder['status'] !== 'Nowe') {
+                        $errors[] = 'Można anulować tylko zamówienia ze statusem „Nowe”.';
+                    } else {
+                        $errors[] = 'Nie udało się anulować zamówienia. Spróbuj ponownie.';
+                    }
+                }
+            }
         } elseif ($action === 'place_order') {
             require_login();
 
@@ -204,7 +304,7 @@ try {
         )->fetchAll();
     } elseif ($isAuthenticated && $page === 'orders') {
         $statement = db()->prepare(
-            'SELECT o.id, o.customer_name, o.address, o.total, o.status, o.created_at,
+            'SELECT o.id, o.customer_name, o.address, o.phone, o.total, o.status, o.created_at,
                     GROUP_CONCAT(CONCAT(oi.item_name, " × ", oi.quantity) ORDER BY oi.id SEPARATOR ", ") AS items
              FROM orders o
              LEFT JOIN order_items oi ON oi.order_id = o.id
@@ -371,7 +471,28 @@ $title = $pageTitles[$page] ?? 'Ramen Japan';
                         <article class="order-card">
                             <div class="order-date"><span class="eyebrow">ZAMÓWIENIE #<?= (int) $order['id'] ?></span><time><?= e(date('d.m.Y · H:i', strtotime($order['created_at']))) ?></time></div>
                             <div class="order-details"><strong><?= e($order['items'] ?? 'Ramen') ?></strong><span><?= e($order['address']) ?></span></div>
-                            <div class="order-summary"><span class="status"><?= e($order['status']) ?></span><strong><?= number_format((float) $order['total'], 2, ',', ' ') ?> zł</strong></div>
+                            <div class="order-summary"><span class="status<?= $order['status'] === 'Anulowane' ? ' status-cancelled' : '' ?>"><?= e($order['status']) ?></span><strong><?= number_format((float) $order['total'], 2, ',', ' ') ?> zł</strong></div>
+                            <div class="order-actions">
+                                <?php if ($order['status'] !== 'Nowe'): ?>
+                                    <p class="order-action-hint">Edycja i anulowanie są dostępne tylko dla zamówień ze statusem „Nowe”.</p>
+                                <?php endif; ?>
+                                <form method="post" class="delivery-form">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="update_delivery">
+                                    <input type="hidden" name="order_id" value="<?= (int) $order['id'] ?>">
+                                    <label for="address-<?= (int) $order['id'] ?>">Adres dostawy</label>
+                                    <input id="address-<?= (int) $order['id'] ?>" name="address" type="text" minlength="8" maxlength="255" required value="<?= e($order['address']) ?>">
+                                    <label for="phone-<?= (int) $order['id'] ?>">Telefon</label>
+                                    <input id="phone-<?= (int) $order['id'] ?>" name="phone" type="tel" pattern="\+?[0-9 ()-]{7,20}" required value="<?= e($order['phone']) ?>">
+                                    <button class="button button-small button-dark" type="submit">Zapisz dane dostawy</button>
+                                </form>
+                                <form method="post" class="cancel-form" onsubmit="return confirm('Czy na pewno anulować to zamówienie?')">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="cancel_order">
+                                    <input type="hidden" name="order_id" value="<?= (int) $order['id'] ?>">
+                                    <button class="button button-small button-cancel" type="submit">Anuluj zamówienie</button>
+                                </form>
+                            </div>
                         </article>
                     <?php endforeach; ?>
                 </div>
